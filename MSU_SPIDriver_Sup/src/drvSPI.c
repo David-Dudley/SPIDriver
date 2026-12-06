@@ -64,7 +64,6 @@
 #define MAX_STR 255
 #define SPI_BUF_LEN 1024
 
-
 // Global variables
 uint8_t  cs_doNotDisturb;   // This chip is busy.  Don't bother it
 uint32_t verbosityMask = 0;
