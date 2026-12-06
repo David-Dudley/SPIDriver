@@ -96,8 +96,8 @@ struct privateData
   uint8_t   indexsupplied;  // There was an index included in this command
   uint16_t  idx;            // Where to access raw data in xmt/rcv
   uint8_t   nmfr;           // Not My First Rodeo.  Handled the record before
-  uint16_t  lastVal;        // Last value updated in the record
-  int16_t   rval;           // Raw Value
+  int32_t  lastVal;         // Last value updated in the record
+  int32_t  rval;            // Raw Value
   uint8_t dataType;         // type of data (0=words, 1=bytes, 2=special (allocate words))
   uint8_t len;              // Length of data
   union                     // Data Transmit Buffer
