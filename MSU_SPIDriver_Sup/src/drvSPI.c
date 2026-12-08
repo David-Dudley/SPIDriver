@@ -152,7 +152,7 @@ static int addSPIDevice( const char *name, const char *device, const uint8_t mod
   newServer->speed = speed;
 
   err = newServer->handle = openSPI(newServer->device, newServer->mode, newServer->bits, newServer->speed);
-  if (err < 0)
+  if (error < 0)
   {
     free(newServer);    // Couldn't open it, so release the memory
     perror("open SPI device");
@@ -492,6 +492,8 @@ void scannerThread(void *parm)
   ELLNODE *ads114Temp = ellFirst(&ads114Chain);
   uint8_t ads114Flag = 0;
   uint16_t counter=0;
+  struct timespec sleeper = {0,1000000};
+
 
   do
   {
@@ -557,7 +559,17 @@ void scannerThread(void *parm)
           cs_doNotDisturb = 15;
 
           // Show I'm done
+          if(priv->tpro != 0)
+            printf("Performing callbackRequest\n");
           callbackRequest(&priv->cb);
+          if(priv->tpro != 0)
+          {
+            while(priv->pv->pact != 0)
+            {
+              printf("Returned from callback, but active bit still set\n");
+              nanosleep(&sleeper,NULL);
+            }
+          }
         }
       }
       else
@@ -629,7 +641,17 @@ void scannerThread(void *parm)
           cs_doNotDisturb = 15;
 
           // Show I'm done
+          if(priv->tpro != 0)
+            printf("Performing callbackRequest\n");
           callbackRequest(&priv->cb);
+          if(priv->tpro != 0)
+          {
+            while(priv->pv->pact != 0)
+            {
+              printf("Returned from callback, but active bit still set\n");
+              nanosleep(&sleeper,NULL);
+            }
+          }
         }
       }
       else
@@ -675,7 +697,17 @@ void scannerThread(void *parm)
           cs_doNotDisturb = 15;
 
           // Show I'm done
+          if(priv->tpro != 0)
+            printf("Performing callbackRequest\n");
           callbackRequest(&priv->cb);
+          if(priv->tpro != 0)
+          {
+            while(priv->pv->pact != 0)
+            {
+              printf("Returned from callback, but active bit still set\n");
+              nanosleep(&sleeper,NULL);
+            }
+          }
         }
       }
       else
