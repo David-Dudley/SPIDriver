@@ -65,13 +65,14 @@
 #define SPI_BUF_LEN 1024
 
 // Global variables
-uint8_t  cs_doNotDisturb;   // This chip is busy.  Don't bother it
+uint8_t  cs_doNotDisturb=15;   // This chip is busy.  Don't bother it
 uint32_t verbosityMask = 0;
 
 // Heres the definition of the chain that contains all the servers that have been defined.
 static struct deviceServer {
   struct deviceServer *next;
   char *name;
+  char *device;
   int handle;
   uint8_t mode;
   uint8_t bits;
@@ -139,30 +140,29 @@ static int addSPIDevice( const char *name, const char *device, const uint8_t mod
 {
   struct deviceServer *newServer;
 
-  int fd = 0;
+  int err = 0;
 
-//  printf("Opening %s -> %s\n",name, device);
-#define SPI_AVAIL
-#ifdef SPI_AVAIL
-  fd = openSPI(device, mode, bits, speed);
-#endif
-  if (fd < 0)
+  printf("Opening %s -> %s\n",name, device);
+  // Allocate memory for the structure and fill it in
+  newServer = (struct deviceServer *) calloc(1, sizeof(struct deviceServer) );
+  newServer->name = strdup(name);
+  newServer->device = strdup(device);
+  newServer->mode = mode;
+  newServer->bits = bits;
+  newServer->speed = speed;
+
+  err = newServer->handle = openSPI(newServer->device, newServer->mode, newServer->bits, newServer->speed);
+  if (err < 0)
   {
+    free(newServer);    // Couldn't open it, so release the memory
     perror("open SPI device");
-    return(fd);
+    return(err);
   }
   else
   {
-    // Add this server onto the open servers list now
-		
-	// Allocate memory for the structure
-	newServer = (struct deviceServer *) calloc(1, sizeof(struct deviceServer) );
-		
     // extend the list with the new one at the first entry
 	newServer->next = deviceServers;
     deviceServers = newServer;
-    newServer->name = strdup(name);
-	newServer->handle = fd;
   }
   return(0);
 }
@@ -1913,19 +1913,37 @@ static long report(int level)
 
   switch(level)
   {
-      // Show menu Information
-  case 0:
+  case 0:   // Show description of driver
     printf("drvSPI - Beagleboard generic SPI Driver\n");
     break;
 
-  case 1:
+  case 1:   // Show menu of what I have available
     printf("SPI Driver Information Menu\n");
-    printf("0 - This menu\n");
-    printf("1 - List Devices\n");
+    printf("0 - Driver ID line\n");
+    printf("1 - This menu\n");
+    printf("2 - List SPI Devices\n");
     break;
 
-      // Show Devices list
-  case 2:
+  case 2:   // List the SPI driver devices on the tree
+    {
+      struct deviceServer *devices;
+
+      printf("SPI Device list:\n");
+      for(devices=deviceServers; devices != NULL; devices=devices->next)
+      {
+        printf("  Name: \"%s\"\n",devices->name);
+        printf("Device: \"%s\"\n",devices->device);
+        printf("Handle: %d\n",devices->handle);
+        printf("  Mode: %d\n", devices->mode);
+        printf("  Bits: %d\n",devices->bits);
+        printf(" Speed: %d\n", devices->speed);
+        printf("\n");
+      }
+      printf("\n");
+    }
+    break;
+
+  default:
     break;
   }
   return(0);
