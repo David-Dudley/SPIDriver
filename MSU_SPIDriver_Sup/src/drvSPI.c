@@ -84,6 +84,7 @@ struct privateData
 {
   ELLNODE   node;
   dbCommon  *pv;            // Pointer back to the record definition
+  uint32_t  counter;        // Number of accesses to this variable
   char *    device;         // Which device this is (name)
   struct    deviceServer *server; // Link to actual device data
   char *    driverName;     // Name of the driver I'm going to use
@@ -435,11 +436,6 @@ static void initStateRoutine(initHookState state)
 	}
 }
 
-static long report(int)
-{
-	return(0);
-}
-
 // Initial routine
 static long initRoutine()
 {
@@ -495,16 +491,10 @@ void scannerThread(void *parm)
   ELLNODE *chain;
   ELLNODE *ads114Temp = ellFirst(&ads114Chain);
   uint8_t ads114Flag = 0;
-  uint8_t counter = 0;
-  struct timespec sleeper = {0, 100000000};
+  uint16_t counter=0;
 
   do
   {
-    nanosleep(&sleeper, NULL);
-
-    if(verbosityMask & 1<<31)
-      printf("Start of loop\n");
-
     // OK, I'm going to put all the routines inline here, and each chain will be executed completely (except for ADS114)
     // before moving to the next.  All outputs are up first, as they might affect the read operations later.
 
@@ -520,6 +510,7 @@ void scannerThread(void *parm)
 
       if(priv->act != 0)
       {
+        priv->counter++;    // Count this active pass
         if(priv->tpro)
           printf("Working on active GPIOWrite record, \"%s\" value=%01x\n",priv->pv->name, priv->rval);
 
@@ -541,27 +532,37 @@ void scannerThread(void *parm)
     for(chain=ellFirst(&write8Chain); chain != 0; chain=ellNext(chain))
     {
       struct privateData  *priv = (struct privateData *)chain;
-      if(priv->act !=0)
+
+      if(priv->chipSelect != cs_doNotDisturb)
       {
-        if(priv->tpro)
-          printf("Working on active write8 record, \"%s\" value=%02x\n",priv->pv->name, priv->rval);
+        if(priv->act !=0)
+        {
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
+          if(priv->tpro)
+            printf("Working on active write8 record, \"%s\" value=%02x\n",priv->pv->name, priv->rval);
 
-        // If I'm supposed to put data in the record, put it here
-        if(priv->indexsupplied)
-          priv->xmt.bytes[priv->idx] = priv->rval;
+          // If I'm supposed to put data in the record, put it here
+          if(priv->indexsupplied)
+            priv->xmt.bytes[priv->idx] = priv->rval;
 
-        // Select the chip and do the transaction
-        chipSelect(priv->chipSelect);
-        doSPITransaction8(priv->server->handle, priv->len, priv->xmt.bytes, priv->rcv.bytes );
+          // Select the chip and do the transaction
+          chipSelect(priv->chipSelect);
+          doSPITransaction8(priv->server->handle, priv->len, priv->xmt.bytes, priv->rcv.bytes );
 
-        // Get data to return
-        priv->rval = priv->rcv.bytes[priv->idx];
+          // Get data to return
+          priv->rval = priv->rcv.bytes[priv->idx];
 
-        chipSelect(15);
+          chipSelect(15);
+          cs_doNotDisturb = 15;
 
-        // Show I'm done
-        callbackRequest(&priv->cb);
-        priv->act=0;
+          // Show I'm done
+          callbackRequest(&priv->cb);
+        }
+      }
+      else
+      {
+        printf("Write8 being held off because of cs_doNotDisturb\n");
       }
     }
 
@@ -576,54 +577,64 @@ void scannerThread(void *parm)
     for(chain=ellFirst(&write816Chain); chain != 0; chain=ellNext(chain))
     {
       struct privateData  *priv = (struct privateData *)chain;
-      if(priv->act !=0)
+
+      if(priv->chipSelect != cs_doNotDisturb)
       {
-        if(priv->tpro)
-          printf("Working on active write8.16 record, \"%s\" value=%04x\n",priv->pv->name, priv->rval);
-
-        // If I'm supposed to put data in the record, put it here
-        if(priv->indexsupplied)
+        if(priv->act !=0)
         {
-          priv->xmt.bytes[priv->idx+2] = priv->rval&255;
-          priv->xmt.bytes[priv->idx+1] = priv->rval>>8;
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
+          if(priv->tpro)
+            printf("Working on active write8.16 record, \"%s\" value=%04x\n",priv->pv->name, priv->rval);
+
+          // If I'm supposed to put data in the record, put it here
+          if(priv->indexsupplied)
+          {
+            priv->xmt.bytes[priv->idx+2] = priv->rval&255;
+            priv->xmt.bytes[priv->idx+1] = priv->rval>>8;
+          }
+
+          // now, I have to swap the bytes of the first word, since I need to send starting with byte 1
+          priv->xmt.bytes[1] = priv->xmt.bytes[0];
+
+          // Log the message going out if in verbose mode
+          if(priv->tpro != 0)
+          {
+            printf("Write8.16 Driver\nWriting(8) > ");
+            for(uint32_t i=1; i<priv->len+1; i++)
+              printf("%02x ", priv->xmt.bytes[i]);
+            printf("\n");
+          }
+
+          // Select the chip and do the transaction
+          chipSelect(priv->chipSelect);
+
+          // OK, this is special.  I need to transmit from the byte pointer, but I'm getting a word back.
+          doSPITransaction8(priv->server->handle, priv->len, priv->xmt.bytes+1, priv->rcv.bytes+1 );
+
+          // Log the message going out if in verbose mode
+          if(priv->tpro != 0)
+          {
+            printf("Received(8) > ");
+            for(uint32_t i=1; i<priv->len+1; i++)
+              printf("%02x ", priv->rcv.bytes[i]);
+            printf("\n");
+          }
+
+
+          // Get data to return
+          priv->rval = priv->rcv.bytes[priv->idx+2] | (priv->rcv.bytes[priv->idx+1] << 8);
+
+          chipSelect(15);
+          cs_doNotDisturb = 15;
+
+          // Show I'm done
+          callbackRequest(&priv->cb);
         }
-
-        // now, I have to swap the bytes of the first word, since I need to send starting with byte 1
-        priv->xmt.bytes[1] = priv->xmt.bytes[0];
-
-        // Log the message going out if in verbose mode
-        if(priv->tpro != 0)
-        {
-          printf("Write8.16 Driver\nWriting(8) > ");
-          for(uint32_t i=1; i<priv->len+1; i++)
-            printf("%02x ", priv->xmt.bytes[i]);
-          printf("\n");
-        }
-
-        // Select the chip and do the transaction
-        chipSelect(priv->chipSelect);
-
-        // OK, this is special.  I need to transmit from the byte pointer, but I'm getting a word back.
-        doSPITransaction8(priv->server->handle, priv->len, priv->xmt.bytes+1, priv->rcv.bytes+1 );
-
-        // Log the message going out if in verbose mode
-        if(priv->tpro != 0)
-        {
-          printf("Received(8) > ");
-          for(uint32_t i=1; i<priv->len+1; i++)
-            printf("%02x ", priv->rcv.bytes[i]);
-          printf("\n");
-        }
-
-
-        // Get data to return
-        priv->rval = priv->rcv.bytes[priv->idx+2] | (priv->rcv.bytes[priv->idx+1] << 8);
-
-        chipSelect(15);
-
-        // Show I'm done
-        callbackRequest(&priv->cb);
-        priv->act=0;
+      }
+      else
+      {
+        printf("Write816 being held off because of cs_doNotDisturb\n");
       }
     }
 
@@ -637,33 +648,43 @@ void scannerThread(void *parm)
     for(chain=ellFirst(&write16Chain); chain != 0; chain=ellNext(chain))
     {
       struct privateData  *priv = (struct privateData *)chain;
-      if(priv->act != 0)
+
+      if(priv->chipSelect != cs_doNotDisturb)
       {
-        if(priv->tpro)
-          printf("Working on active write16 record, \"%s\" value=%04x\n",priv->pv->name, priv->rval);
+        if(priv->act != 0)
+        {
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
+          if(priv->tpro)
+            printf("Working on active write16 record, \"%s\" value=%04x\n",priv->pv->name, priv->rval);
 
-        // If I'm supposed to put data in the record, put it here
-        if(priv->indexsupplied)
-          priv->xmt.words[priv->idx] = priv->rval;
+          // If I'm supposed to put data in the record, put it here
+          if(priv->indexsupplied)
+            priv->xmt.words[priv->idx] = priv->rval;
 
-        // Select the chip and do the transaction
-        chipSelect(priv->chipSelect);
-        doSPITransaction16(priv->server->handle, priv->len*sizeof(uint16_t), priv->xmt.words, priv->rcv.words );
+          // Select the chip and do the transaction
+          chipSelect(priv->chipSelect);
+          doSPITransaction16(priv->server->handle, priv->len*sizeof(uint16_t), priv->xmt.words, priv->rcv.words );
 
 
-        // If supposed to put data back, get it
-        if(priv->indexsupplied)
-          priv->rval = priv->rcv.words[priv->idx];
+          // If supposed to put data back, get it
+          if(priv->indexsupplied)
+            priv->rval = priv->rcv.words[priv->idx];
 
-        chipSelect(15);
+          chipSelect(15);
+          cs_doNotDisturb = 15;
 
-        // Show I'm done
-        callbackRequest(&priv->cb);
-        priv->act=0;
+          // Show I'm done
+          callbackRequest(&priv->cb);
+        }
+      }
+      else
+      {
+        printf("Write16 being held off because of cs_doNotDisturb\n");
       }
     }
 
-    // All doue with the output routines, next lets do the routine to read8
+    // All done with the output routines, next lets do the routine to read8
 
     /* ============================================================================================
      *
@@ -684,6 +705,8 @@ void scannerThread(void *parm)
       {
         if(priv->act!=0)
         {
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
           // Log the message going out if in verbose mode
           if(priv->pv->tpro != 0)
           {
@@ -705,6 +728,7 @@ void scannerThread(void *parm)
 
           // output idle chip select
           chipSelect(15);
+          cs_doNotDisturb = 15;
 
           // Log the message I got back if in verbose mode
           if(priv->pv->tpro != 0)
@@ -738,6 +762,10 @@ void scannerThread(void *parm)
           //        priv->act=0;
         }
       }
+      else
+      {
+        printf("Read8 being held off because of cs_doNotDisturb\n");
+      }
     }
 
     /* ============================================================================================
@@ -760,6 +788,8 @@ void scannerThread(void *parm)
       {
         if(priv->act!=0)
         {
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
           // Log the message going out if in verbose mode
           if(priv->tpro != 0)
           {
@@ -781,6 +811,7 @@ void scannerThread(void *parm)
 
           // output idle chip select
           chipSelect(15);
+          cs_doNotDisturb = 15;
 
           // Log the message I got back if in verbose mode
           if(priv->tpro != 0)
@@ -814,6 +845,10 @@ void scannerThread(void *parm)
           //        priv->act=0;
         }
       }
+      else
+      {
+        printf("Read12 being held off because of cs_doNotDisturb\n");
+      }
     }
 
 
@@ -832,6 +867,8 @@ void scannerThread(void *parm)
       {
         if(priv->act != 0)
         {
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
           // Log the message going out if in verbose mode
           if(priv->tpro == 1)
           {
@@ -852,6 +889,8 @@ void scannerThread(void *parm)
             exit(1);
           }
 
+          chipSelect(15);
+          cs_doNotDisturb = 15;
           // Log the message I got back if in verbose mode
           if(priv->tpro == 1)
           {
@@ -888,6 +927,10 @@ void scannerThread(void *parm)
           //        priv->act=0;
         }
       }
+      else
+      {
+        printf("Read816 being held off because of cs_doNotDisturb\n");
+      }
     }
 
     /* ============================================================================================
@@ -909,6 +952,8 @@ void scannerThread(void *parm)
       {
         if(priv->act!=0)
         {
+          priv->counter++;    // Count this active pass
+          cs_doNotDisturb = priv->chipSelect;
           // Log the message going out if in verbose mode
           if(priv->tpro != 0)
           {
@@ -930,6 +975,7 @@ void scannerThread(void *parm)
 
           // output idle chip select
           chipSelect(15);
+          cs_doNotDisturb = 15;
 
           // Log the message I got back if in verbose mode
           if(priv->tpro != 0)
@@ -963,6 +1009,10 @@ void scannerThread(void *parm)
           }
           //        priv->act=0;
         }
+      }
+      else
+      {
+        printf("Read16 being held off because of cs_doNotDisturb\n");
       }
     }
 
@@ -1003,9 +1053,10 @@ void scannerThread(void *parm)
       // See if this record is disabled
       if(priv->pv->disa != priv->pv->disv)
       {
-        if((verbosityMask & 1<<4) && ellCount(&ads114Chain))
+        if((verbosityMask & (1<<4)) && ellCount(&ads114Chain))
           printf("Initial Entry on  %s\n",priv->pv->name);
 
+        priv->counter++;    // Count this active pass
         // Tell everyone else to leave this chip alone for the moment
         cs_doNotDisturb = chipSelect(priv->chipSelect);
 
@@ -1333,6 +1384,22 @@ static long getIoIntrInfo(int dir, dbCommon *prec, IOSCANPVT *io)
  *
  * ========================================================================================= */
 
+long read_AI(aiRecord *prec)
+{
+  struct privateData* priv=prec->dpvt;
+
+
+  if(!priv)
+  {
+    priv->tpro = prec->tpro;
+    (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
+    return 0;
+  }
+
+  prec->rval = priv->rval;
+  return 0;
+}
+
 // Initialize the AI record to get it prepared to use.
 long init_AI(aiRecord *prec)
 {
@@ -1359,22 +1426,6 @@ long init_AI(aiRecord *prec)
   return 0;
 }
 
-long read_AI(aiRecord *prec)
-{
-  struct privateData* priv=prec->dpvt;
-
-
-  if(!priv)
-  {
-    priv->tpro = prec->tpro;
-    (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
-    return 0;
-  }
-
-  prec->rval = priv->rval;
-  return 0;
-}
-
 struct
 {
   long num;
@@ -1398,7 +1449,7 @@ epicsExportAddress(dset,SPIdigAI);
 
 
 
-// Lets start with the callback function here
+// Now, the callback function here
 static void aoCallback(CALLBACK *cb)
 {
   aoRecord* prec;             // Pointer to this specific record
@@ -1416,7 +1467,39 @@ static void aoCallback(CALLBACK *cb)
   prec->rval=priv->rval;          // update the rval
   (*prset->process)((dbCommon *) prec);   // Now, lets process this record
   dbScanUnlock((dbCommon *)prec); // all done.
+  if(prec->tpro) printf("Callback done\n");
+  priv->act = 0;
 }
+
+// Handle an AO record
+//
+static long write_AO(aoRecord *prec)
+{
+  struct privateData* priv=prec->dpvt;
+
+  if(!priv)
+  {
+    (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
+    return 0;
+  }
+  if( !prec->pact)
+  {
+    /* Start the async output operations */
+    priv->tpro=prec->tpro;
+	priv->rval = prec->rval;
+    priv->act=1;
+    prec->pact=TRUE;
+    return 0;
+  }
+  else
+  {
+    /* Complete the operations */
+    if(prec->tpro) printf("Turning ao->pact off\n");
+    prec->pact=FALSE;
+    return(0);
+  }
+}
+
 
 // Initialize the AO record to get it prepared to use.
 static long init_AO(aoRecord *prec)
@@ -1460,43 +1543,13 @@ static long init_AO(aoRecord *prec)
 }
 
 
-
-// Handle an AO record
-//
-static long write_AO(aoRecord *prec)
-{
-  struct privateData* priv=prec->dpvt;
-
-  if(!priv)
-  {
-    (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
-    return 0;
-  }
-  if( !prec->pact)
-  {
-    /* Start the async output operations */
-    priv->tpro=prec->tpro;
-	priv->rval = prec->rval;
-    priv->act=1;
-    prec->pact=TRUE;
-    return 0;
-  }
-  else
-  {
-    /* Complete the operations */
-    prec->pact=FALSE;
-    priv->act=0;
-  }
-  return(0);
-}
-
 struct {
   long num;
   DEVSUPFUN  report;
   DEVSUPFUN  init;
   DEVSUPFUN  init_record;
   DEVSUPFUN  get_ioint_info;
-  DEVSUPFUN  read_ai;
+  DEVSUPFUN  write_ao;
   DEVSUPFUN  special_linconv;
 } SPIdigAO = {
   6, /* space for 6 functions */
@@ -1602,12 +1655,43 @@ static void mbboDirectCallback(CALLBACK *cb)
   priv=prec->dpvt;
 
   if(prec->tpro)
-    printf("Inside Callback\n");
+    printf("Inside mbboDirect Callback\n");
 
   dbScanLock((dbCommon*)prec);    // Lock this record
   prec->rval=priv->rval;          // update the rval
   (*prset->process)((dbCommon *) prec);   // Now, lets process this record
   dbScanUnlock((dbCommon *)prec); // all done.
+  priv->act = 0;
+}
+
+
+// Handle a MBBO record
+//
+static long write_MBBODirect(mbboDirectRecord *prec)
+{
+  struct privateData* priv=prec->dpvt;
+
+  if(!priv)
+  {
+    (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
+    return 0;
+  }
+  if(!prec->pact)
+  {
+    /* Start the async output operations */
+    priv->tpro=prec->tpro;
+    priv->rval = prec->rval;
+    priv->act = 1;
+    prec->pact=TRUE;
+    return(0);
+  }
+  else
+  {
+    /* Complete the operations */
+    if(prec->tpro) printf("Turning pact off\n");
+    prec->pact=FALSE;
+  }
+  return 0;
 }
 
 
@@ -1648,37 +1732,6 @@ static long init_MBBODirect(mbboDirectRecord *prec)
       recGblRecordError(S_db_badField, (void *) prec, msg);
       return(S_db_badField);
       break;
-  }
-
-
-  return 0;
-}
-
-
-// Handle a MBBO record
-//
-static long write_MBBODirect(mbboDirectRecord *prec)
-{
-  struct privateData* priv=prec->dpvt;
-
-  if(!priv)
-  {
-    (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
-    return 0;
-  }
-  if(!prec->pact)
-  {
-    /* Start the async output operations */
-    priv->tpro=prec->tpro;
-    priv->rval = prec->rval;
-    priv->act = 1;
-    prec->pact=TRUE;
-    return(0);
-  }
-  else
-  {
-    /* Complete the operations */
-    prec->pact=FALSE;
   }
   return 0;
 }
@@ -1854,6 +1907,29 @@ struct {
 };
 epicsExportAddress(dset,SPIdigBO);
 
+
+static long report(int level)
+{
+
+  switch(level)
+  {
+      // Show menu Information
+  case 0:
+    printf("drvSPI - Beagleboard generic SPI Driver\n");
+    break;
+
+  case 1:
+    printf("SPI Driver Information Menu\n");
+    printf("0 - This menu\n");
+    printf("1 - List Devices\n");
+    break;
+
+      // Show Devices list
+  case 2:
+    break;
+  }
+  return(0);
+}
 
 
 /* EPICS driver support entry table */
