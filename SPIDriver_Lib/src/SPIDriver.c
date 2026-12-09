@@ -175,7 +175,7 @@ void closeSPI(const int fd)
 //  Conversion to other formats must be handled by the caller.
 ***************************************************************************************************/
 
-int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint8_t *rcv)
+int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint8_t *rcv, uint8_t verbose)
 {
 	struct spi_ioc_transfer tr = {0};
 	int		status;
@@ -189,7 +189,18 @@ int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint
 	tr.cs_change = 0;					// Deselect device before next transfer if set
 	tr.word_delay_usecs = 0;			// Delay between words in a transfer (optional)
 
+	// Log the message going out if in verbose mode
+    if(verbose)
+	{
+      printf("Write8.16 Driver\nWriting(8) > ");
+      for(uint32_t i=1; i<len+1; i++)
+        printf("%02x ", xmt[i]);
+      printf("\n");
+    }
+
+
 	// Do the transaction
+
 	status = ioctl(fd, SPI_IOC_MESSAGE(1), &tr);
 	if (status < 0)
 	{
@@ -218,7 +229,7 @@ int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint
  * @param rcv	-	Pointer of where to put response
  * ***************************************************************************************/
 
-int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, uint16_t *rcv)
+int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, uint16_t *rcv, uint8_t verbose)
 {
 	struct spi_ioc_transfer tr = {0};
 
@@ -250,10 +261,28 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
 		tr.cs_change = 0;					// Deselect device before next transfer if set
 		tr.word_delay_usecs = 0;			// Delay between words in a transfer (optional)
 
+		// Log the message going out if in verbose mode
+        if(verbose)
+        {
+          printf("Write16 Driver\nWriting > ");
+          for(uint32_t i=1; i<len+1; i++)
+            printf("%02x ", tempMsg[i]);
+          printf("\n");
+        }
+
 		// Do the transaction
 		status = ioctl(fd, SPI_IOC_MESSAGE(1), &tr);
 		if(status < 0)
 			perror("doSPITransaction16 Failed!");
+
+		// Log the message coming in if in verbose mode
+        if(verbose)
+        {
+          printf("Write16 Driver\nreturning > ");
+          for(uint32_t i=1; i<len+1; i++)
+            printf("%02x ", rcv[i]);
+          printf("\n");
+        }
 
 		//So, now, convert the receive data into HOST order
 		for(uint8_t i = 0; i<len/2; i++)
