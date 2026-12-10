@@ -192,12 +192,11 @@ int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint
 	// Log the message going out if in verbose mode
     if(verbose)
 	{
-      printf("Write8.16 Driver\nWriting(8) > ");
+      printf("SPI8 - Writing > ");
       for(uint32_t i=1; i<len+1; i++)
         printf("%02x ", xmt[i]);
-      printf("\n");
+      printf(" <\n");
     }
-
 
 	// Do the transaction
 
@@ -208,7 +207,16 @@ int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint
 		perror(msg);
 	}
 
-	return(status);
+	// Log the message going out if in verbose mode
+    if(verbose)
+	{
+      printf("SPI8 - receiving > ");
+      for(uint32_t i=1; i<len+1; i++)
+        printf("%02x ", rcv[i]);
+      printf(" <\n");
+    }
+
+    return(status);
 }
 
 /** =====================================================================================
@@ -264,10 +272,10 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
 		// Log the message going out if in verbose mode
         if(verbose)
         {
-          printf("Write16 Driver\nWriting > ");
+          printf("SPI16 - Writing > ");
           for(uint32_t i=1; i<len+1; i++)
-            printf("%02x ", tempMsg[i]);
-          printf("\n");
+            printf("%04x ", xmt[i]);
+          printf(" <\n");
         }
 
 		// Do the transaction
@@ -275,20 +283,20 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
 		if(status < 0)
 			perror("doSPITransaction16 Failed!");
 
-		// Log the message coming in if in verbose mode
-        if(verbose)
-        {
-          printf("Write16 Driver\nreturning > ");
-          for(uint32_t i=1; i<len+1; i++)
-            printf("%02x ", rcv[i]);
-          printf("\n");
-        }
-
 		//So, now, convert the receive data into HOST order
 		for(uint8_t i = 0; i<len/2; i++)
 		{
 			rcv[i] = ntohs(rcv[i]);
 		}
+
+		// Log the message coming in if in verbose mode
+        if(verbose)
+        {
+          printf("SPI16 - returning > ");
+          for(uint32_t i=1; i<len+1; i++)
+            printf("%04x ", rcv[i]);
+          printf(" <\n");
+        }
 
 		// Release the temp buffer
 		free(tempMsg);

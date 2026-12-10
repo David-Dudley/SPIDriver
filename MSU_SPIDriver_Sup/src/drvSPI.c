@@ -493,12 +493,9 @@ void scannerThread(void *parm)
   ELLNODE *ads114Temp = ellFirst(&ads114Chain);
   uint8_t ads114Flag = 0;
   uint8_t counter = 0;
-  struct timespec sleeper = {0, 100000000};
 
   do
   {
-    nanosleep(&sleeper, NULL);
-
     if(verbosityMask & 1<<31)
       printf("Start of loop\n");
 
@@ -515,7 +512,7 @@ void scannerThread(void *parm)
     {
       struct privateData *priv = (struct privateData *)chain;
 
-      if(priv->act != 0)
+      if(priv->pv->pact != 0)
       {
         if(priv->pv->tpro)
           printf("Working on active GPIOWrite record, \"%s\" value=%01x\n",priv->pv->name, priv->rval);
@@ -524,7 +521,9 @@ void scannerThread(void *parm)
         {
           perror(" Inside __FILE__ Doing GPIOWrite Failed");
         }
-        priv->act = 0;
+        // Show I'm done
+        callbackRequest(&priv->cb);
+        epicsThreadSleep(0.0001);
       }
     }
 
@@ -538,8 +537,9 @@ void scannerThread(void *parm)
     for(chain=ellFirst(&write8Chain); chain != 0; chain=ellNext(chain))
     {
       struct privateData  *priv = (struct privateData *)chain;
-      if(priv->act !=0)
+      if(priv->pv->pact !=0)
       {
+        counter=0;
         if(priv->pv->tpro)
           printf("Working on active write8 record, \"%s\" value=%02x\n",priv->pv->name, priv->rval);
 
@@ -558,7 +558,7 @@ void scannerThread(void *parm)
 
         // Show I'm done
         callbackRequest(&priv->cb);
-        priv->act=0;
+        epicsThreadSleep(0.0001);
       }
     }
 
@@ -573,7 +573,7 @@ void scannerThread(void *parm)
     for(chain=ellFirst(&write816Chain); chain != 0; chain=ellNext(chain))
     {
       struct privateData  *priv = (struct privateData *)chain;
-      if(priv->act !=0)
+      if(priv->pv->pact !=0)
       {
         if(priv->pv->tpro)
           printf("Working on active write8.16 record, \"%s\" value=%04x\n",priv->pv->name, priv->rval);
@@ -601,7 +601,7 @@ void scannerThread(void *parm)
 
         // Show I'm done
         callbackRequest(&priv->cb);
-        priv->act=0;
+        epicsThreadSleep(0.0001);
       }
     }
 
@@ -615,8 +615,9 @@ void scannerThread(void *parm)
     for(chain=ellFirst(&write16Chain); chain != 0; chain=ellNext(chain))
     {
       struct privateData  *priv = (struct privateData *)chain;
-      if(priv->act != 0)
+      if(priv->pv->pact != 0)
       {
+        counter=0;
         if(priv->pv->tpro)
           printf("Working on active write16 record, \"%s\" value=%04x\n",priv->pv->name, priv->rval);
 
@@ -637,11 +638,24 @@ void scannerThread(void *parm)
 
         // Show I'm done
         callbackRequest(&priv->cb);
-        priv->act=0;
+        epicsThreadSleep(0.0001);
+#if 0
+        while(priv->pv->pact)
+        {
+          counter++;
+          printf("Write16 - Waiting on callback to complete %d\n",counter);
+          epicsThreadSleep(0.0001);
+          if(counter>100)
+          {
+            printf("Timed out on \"%s\"\n",priv->pv->name);
+            exit(1);
+          }
+        }
+#endif
       }
     }
 
-    // All doue with the output routines, next lets do the routine to read8
+    // All done with the output routines, next lets do the routine to read8
 
     /* ============================================================================================
      *
@@ -1302,6 +1316,8 @@ static void aoCallback(CALLBACK *cb)
   prec->rval=priv->rval;          // update the rval
   (*prset->process)((dbCommon *) prec);   // Now, lets process this record
   dbScanUnlock((dbCommon *)prec); // all done.
+  if(prec->tpro)
+    printf("Callback Complete\n");
 }
 
 // Initialize the AO record to get it prepared to use.
@@ -1361,6 +1377,8 @@ static long write_AO(aoRecord *prec)
   if( !prec->pact)
   {
     /* Start the async output operations */
+    if (prec->tpro != 0)
+      printf("Starting a new output\n");
 	priv->rval = prec->rval;
     priv->act=1;
     prec->pact=TRUE;
@@ -1369,8 +1387,10 @@ static long write_AO(aoRecord *prec)
   else
   {
     /* Complete the operations */
+    if(prec->tpro != 0)
+      printf("Completing the output process\n");
     prec->pact=FALSE;
-    priv->act=0;
+//    priv->act=0;
   }
   return(0);
 }
@@ -1531,8 +1551,6 @@ static long init_MBBODirect(mbboDirectRecord *prec)
       return(S_db_badField);
       break;
   }
-
-
   return 0;
 }
 
@@ -1552,7 +1570,6 @@ static long write_MBBODirect(mbboDirectRecord *prec)
   {
     /* Start the async output operations */
     priv->rval = prec->rval;
-    priv->act = 1;
     prec->pact=TRUE;
     return(0);
   }
@@ -1675,6 +1692,26 @@ epicsExportAddress(dset,USBdigBI);
 #endif
 
 
+// Lets start with the callback function here
+static void boCallback(CALLBACK *cb)
+{
+  boRecord *prec;             // Pointer to this specific record
+  struct privateData *priv;   // Private Data pointer for this
+  rset* prset;
+
+  callbackGetUser(prec,cb);
+  prset=(rset*)prec->rset;
+  priv=prec->dpvt;
+
+  if(prec->tpro)
+    printf("Inside Callback\n");
+
+  dbScanLock((dbCommon*)prec);    // Lock this record
+  prec->rval=priv->rval;          // update the rval
+  (*prset->process)((dbCommon *) prec);   // Now, lets process this record
+  dbScanUnlock((dbCommon *)prec); // all done.
+}
+
 // Initialize the BO record to get it prepared to use.
 static long init_BO(boRecord *prec)
 {
@@ -1684,8 +1721,6 @@ static long init_BO(boRecord *prec)
   /* do all the initialization stuff I need for an MBBODirect.
    *
    */
-
-
   // Allocate a private data structure for this record and link it to the record
   prec->dpvt = priv = callocMustSucceed(1, sizeof(struct privateData), "init_BO Out of memory");
 
@@ -1698,6 +1733,22 @@ static long init_BO(boRecord *prec)
   // If this is a constant, set it up
   recGblInitConstantLink(&prec->out,DBF_ULONG,&start);
 
+  // Setup for background completion
+  switch(prec->out.type)
+  {
+    case (INST_IO):
+      callbackSetCallback(boCallback, &priv->cb);
+      callbackSetPriority(priorityLow, &priv->cb);
+      callbackSetUser(prec, &priv->cb);
+      break;
+
+    default:
+      snprintf(msg, sizeof(msg),"DevMbboDirectTestAsyn(int_record) Illegal Input Field(%d)\n",prec->out.type);
+      recGblRecordError(S_db_badField, (void *) prec, msg);
+      return(S_db_badField);
+      break;
+  }
+
   return 0;
 }
 
@@ -1709,9 +1760,19 @@ static long write_BO(boRecord *prec)
     (void)recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
     return 0;
   }
-  priv->rval = prec->rval;
-  priv->act=1;
 
+  if(!prec->pact)
+  {
+    /* Start the async output operations */
+    priv->rval = prec->rval;
+    prec->pact=TRUE;
+    return(0);
+  }
+  else
+  {
+    /* Complete the operations */
+    prec->pact=FALSE;
+  }
   return 0;
 }
 
