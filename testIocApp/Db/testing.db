@@ -1,0 +1,17 @@
+
+
+#Basic AI record
+record(ai, "rec1") {
+  field(DTYP, "SPIdig")
+  field(INP, "@mySPI -C 4 -i 1 READ12  0x8000, 0")
+  field(DESC, "Analog Input Channel 0")
+  field(SCAN, "Passive")
+}
+
+#Basic AI record
+record(ai, "rec2") {
+  field(DTYP, "SPIdig")
+  field(INP, "@mySPI -C 4 -i 1 READ12  0x8000, 0")
+  field(DESC, "Analog Input Channel 0")
+  field(SCAN, "I/O Intr")
+}

@@ -1,0 +1,51 @@
+#!/opt/EPICS/7/bin/linux-aarch64/testIoc
+
+#- SPDX-FileCopyrightText: 2000 Argonne National Laboratory
+#-
+#- SPDX-License-Identifier: EPICS
+
+#- You may have to change testIoc to something else
+#- everywhere it appears in this file
+
+< envPaths
+
+cd "${TOP}"
+
+## Register all support components
+dbLoadDatabase "${TOP}/dbd/testIoc.dbd"
+testIoc_registerRecordDeviceDriver pdbbase
+
+
+#define my SPI port
+# for a Beaglebone Black, use SPI channel 0.0
+#               Device                      Mode    Bits    Speed
+#addSPIDevice("mySPI", "/dev/bone/spi/0.0",          1,      8,      10000000)
+#addSPIDevice("StatusLEDS", "/dev/bone/spi/1.1",     1,      8,      10000000)
+
+# For a Bleaglebone AI64, use SPI channel 6.0
+addSPIDevice("mySPI", "/dev/bone/spi/6.0",         1,      8,      5000000)
+addSPIDevice("StatusLEDS", "/dev/bone/spi/6.1",    1,      8,      5000000)
+
+
+#Before I load the database, and get the IOC started, I want to turn on the +5V and +3.3V
+# to make sure the card is powered up before the IOC trys to read PVs.
+# Note that I don't turn on the +24V, as when I change a card, I might want the power to be off till needed
+#system "echo 1 >/sys/class/leds/Control_+24V/brightness"
+system "echo 1 >/sys/class/leds/Control_+5V/brightness"
+system "echo 1 >/sys/class/leds/Control_+3.3V/brightness"
+
+
+## Load record instances
+dbLoadRecords "${TOP}/db/testing.db", "P=dudleyd_, S=test:, user=dudleyd, PORT=StatusLEDS"
+
+#- Set this to see messages from mySub
+#-var mySubDebug 1
+
+#- Run this to trace the stages of iocInit
+#-traceIocInit
+
+cd "${TOP}/iocBoot/${IOC}"
+iocInit
+
+## Start any sequence programs
+#seq sncExample, "user=dudleyd"

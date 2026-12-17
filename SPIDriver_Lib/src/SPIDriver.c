@@ -193,7 +193,7 @@ int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint
     if(verbose)
 	{
       printf("SPI8 - Writing > ");
-      for(uint32_t i=1; i<len+1; i++)
+      for(uint32_t i=0; i<len; i++)
         printf("%02x ", xmt[i]);
       printf(" <\n");
     }
@@ -211,7 +211,7 @@ int doSPITransaction8(const int fd, const uint32_t len, const uint8_t *xmt, uint
     if(verbose)
 	{
       printf("SPI8 - receiving > ");
-      for(uint32_t i=1; i<len+1; i++)
+      for(uint32_t i=0; i<len; i++)
         printf("%02x ", rcv[i]);
       printf(" <\n");
     }
@@ -255,10 +255,19 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
 	if(tempMsg)
 	{
 		// I only transmit 16 bit values out, but they have to be in net order
-		for(uint8_t i = 0; i<len/2; i++)
+		for(uint8_t i = 0; i<(len/sizeof(uint16_t)); i++)
 		{
 			tempMsg[i] = htons(xmt[i]);
 		}
+
+		// Log the message going out if in verbose mode
+        if(verbose)
+        {
+          printf("SPI16 - Writing > ");
+          for(uint32_t i=0; i<((len+1)/sizeof(uint16_t)); i++)
+            printf("%04x ", xmt[i]);
+          printf(" <\n");
+        }
 
 		// Now, send out the message and get the response
 		// Do the operation
@@ -269,14 +278,6 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
 		tr.cs_change = 0;					// Deselect device before next transfer if set
 		tr.word_delay_usecs = 0;			// Delay between words in a transfer (optional)
 
-		// Log the message going out if in verbose mode
-        if(verbose)
-        {
-          printf("SPI16 - Writing > ");
-          for(uint32_t i=1; i<len+1; i++)
-            printf("%04x ", xmt[i]);
-          printf(" <\n");
-        }
 
 		// Do the transaction
 		status = ioctl(fd, SPI_IOC_MESSAGE(1), &tr);
@@ -284,7 +285,7 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
 			perror("doSPITransaction16 Failed!");
 
 		//So, now, convert the receive data into HOST order
-		for(uint8_t i = 0; i<len/2; i++)
+		for(uint8_t i = 0; i<((len+1)/sizeof(uint16_t)); i++)
 		{
 			rcv[i] = ntohs(rcv[i]);
 		}
@@ -293,7 +294,7 @@ int doSPITransaction16(const int fd, const uint32_t len, const uint16_t *xmt, ui
         if(verbose)
         {
           printf("SPI16 - returning > ");
-          for(uint32_t i=1; i<len+1; i++)
+          for(uint32_t i=0; i<((len+1)/sizeof(uint16_t)); i++)
             printf("%04x ", rcv[i]);
           printf(" <\n");
         }
